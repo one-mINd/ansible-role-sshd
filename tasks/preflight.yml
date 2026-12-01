@@ -1,0 +1,43 @@
+---
+- name: Gather minimal facts
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts.distribution is not defined
+
+- name: Check that the target is Ubuntu
+  ansible.builtin.assert:
+    that: ansible_facts.distribution == 'Ubuntu'
+    fail_msg: This role supports Ubuntu only.
+
+- name: Find out the deploy user
+  ansible.builtin.command: whoami
+  vars:
+    ansible_become: false
+  register: _sshd_whoami
+  changed_when: false
+
+# Task vars of the test login override ansible_port, so connection details
+# are resolved here, while they still describe the main sshd.
+- name: Remember how Ansible connects to the host
+  ansible.builtin.set_fact:
+    _sshd_deploy_user: "{{ _sshd_whoami.stdout }}"
+    _sshd_ssh_extra_args: "{{ ansible_ssh_extra_args | default('') }}"
+    _sshd_host_key_alias: >-
+      {{ _sshd_host if _sshd_port | int == 22 else '[' ~ _sshd_host ~ ']:' ~ _sshd_port }}
+  vars:
+    _sshd_host: "{{ ansible_host | default(inventory_hostname) }}"
+    _sshd_port: "{{ ansible_port | default(22) }}"
+
+- name: Read why sshd-guard switched to the fallback config
+  ansible.builtin.slurp:
+    src: "{{ _sshd_guard_state_dir }}/fallback-reason"
+  register: _sshd_fallback_reason
+  failed_when: false
+
+- name: Report that sshd runs on the fallback config
+  ansible.builtin.debug:
+    msg: >-
+      sshd-guard switched this host to the fallback config:
+      {{ _sshd_fallback_reason.content | b64decode | trim }}.
+      The broken config is saved in {{ _sshd_guard_state_dir }}/sshd_config.broken.
+  when: _sshd_fallback_reason.content is defined

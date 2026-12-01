@@ -1,0 +1,31 @@
+---
+- name: Check that the test port is free
+  ansible.builtin.wait_for:
+    port: "{{ sshd_test_port }}"
+    state: stopped
+    timeout: 1
+    msg: Port {{ sshd_test_port }} is busy, set sshd_test_port to a free one.
+
+- name: Check that the 2FA PAM module can be loaded
+  when: sshd_2fa_enabled
+  block:
+    - name: Find the 2FA PAM module
+      ansible.builtin.command: dpkg -L libpam-google-authenticator
+      register: _sshd_2fa_package_files
+      changed_when: false
+
+    - name: Load the 2FA PAM module
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - import ctypes, sys; ctypes.CDLL(sys.argv[1])
+          - "{{ _sshd_2fa_package_files.stdout_lines | select('search', '/pam_google_authenticator[.]so$') | first }}"
+      changed_when: false
+
+- name: Test configs on a temporary sshd instance
+  ansible.builtin.include_tasks: test_instance.yml
+  loop: "{{ _sshd_test_candidates }}"
+  loop_control:
+    loop_var: _sshd_candidate
+    label: "{{ _sshd_candidate.name }}"

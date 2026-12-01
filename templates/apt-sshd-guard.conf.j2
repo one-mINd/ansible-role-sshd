@@ -1,0 +1,2 @@
+{{ ansible_managed | comment('c') }}
+DPkg::Post-Invoke { "[ ! -x {{ _sshd_guard_path }} ] || {{ _sshd_guard_path }} || true"; };

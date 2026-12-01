@@ -1,0 +1,23 @@
+---
+- name: Preflight checks
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Install packages
+  ansible.builtin.import_tasks: install.yml
+
+- name: Test new configs on a temporary sshd instance
+  ansible.builtin.import_tasks: test.yml
+
+- name: Enable 2FA in PAM
+  ansible.builtin.import_tasks: pam_2fa_enable.yml
+  when: sshd_2fa_enabled
+
+- name: Apply configs to the main sshd
+  ansible.builtin.import_tasks: apply.yml
+
+- name: Set up automatic switch to the fallback config
+  ansible.builtin.import_tasks: guard.yml
+
+- name: Disable 2FA in PAM
+  ansible.builtin.import_tasks: pam_2fa_disable.yml
+  when: not sshd_2fa_enabled

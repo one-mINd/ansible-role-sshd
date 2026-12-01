@@ -1,0 +1,49 @@
+---
+_sshd_service: ssh.service
+_sshd_socket: ssh.socket
+_sshd_binary: /usr/sbin/sshd
+_sshd_config_path: /etc/ssh/sshd_config
+_sshd_fallback_config_path: /etc/ssh/sshd_config.fallback
+_sshd_rollback_config_path: /etc/ssh/sshd_config.rollback
+_sshd_rollback_unit: sshd-config-rollback
+_sshd_guard_path: /usr/local/sbin/sshd-guard
+_sshd_guard_state_dir: /var/lib/sshd-guard
+_sshd_test_unit: sshd-config-test.service
+_sshd_test_dir: /run/sshd-config-test
+_sshd_pam_2fa_file: sshd-2fa-auth
+_sshd_pam_2fa_include: "@include {{ _sshd_pam_2fa_file }}"
+
+_sshd_2fa_settings:
+  UsePAM: true
+  KbdInteractiveAuthentication: true
+  AuthenticationMethods: "{{ sshd_2fa_authentication_methods }}"
+
+_sshd_2fa_exempt_users: >-
+  {{ (sshd_2fa_exempt_users + ([_sshd_deploy_user] if sshd_2fa_exempt_deploy_user else [])) | unique }}
+
+# sshd applies the first matching value of an option, so the exemptions
+# are rendered before any Match blocks from sshd_config.
+_sshd_2fa_exempt_matches: >-
+  {{ {}
+     | combine({'Match User ' ~ _sshd_2fa_exempt_users | join(','):
+                  {'AuthenticationMethods': sshd_2fa_exempt_authentication_methods}}
+               if _sshd_2fa_exempt_users else {})
+     | combine({'Match Group ' ~ sshd_2fa_exempt_groups | join(','):
+                  {'AuthenticationMethods': sshd_2fa_exempt_authentication_methods}}
+               if sshd_2fa_exempt_groups else {}) }}
+
+_sshd_main_settings: >-
+  {{ _sshd_2fa_exempt_matches | combine(sshd_config, _sshd_2fa_settings)
+     if sshd_2fa_enabled else sshd_config }}
+
+_sshd_fallback_settings: >-
+  {{ sshd_config | dict2items | selectattr('key', 'in', sshd_fallback_inherited_options) | items2dict
+     | combine(sshd_fallback_config) }}
+
+_sshd_test_candidates:
+  - name: main
+    settings: "{{ _sshd_main_settings }}"
+    requires_2fa: "{{ sshd_2fa_enabled }}"
+  - name: fallback
+    settings: "{{ _sshd_fallback_settings }}"
+    requires_2fa: false

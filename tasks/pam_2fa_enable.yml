@@ -1,0 +1,14 @@
+---
+- name: Install PAM auth stack for sshd 2FA
+  ansible.builtin.template:
+    src: pam-sshd-2fa-auth.j2
+    dest: /etc/pam.d/{{ _sshd_pam_2fa_file }}
+    mode: "0644"
+
+# /etc/pam.d/sshd belongs to the openssh-server package, so it gets a single
+# line that sshd-guard can restore if an upgrade overwrites the file.
+- name: Use 2FA auth stack in sshd PAM config
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/sshd
+    line: "{{ _sshd_pam_2fa_include }}"
+    insertbefore: BOF

@@ -1,0 +1,59 @@
+---
+# Contents of /etc/ssh/sshd_config, keys are sshd_config(5) keywords.
+# A list value produces one line per item, booleans are rendered as yes/no.
+# Keys starting with "Match " become Match blocks at the end of the file.
+sshd_config:
+  Port: 22
+  PermitRootLogin: prohibit-password
+  PubkeyAuthentication: true
+  PasswordAuthentication: false
+  KbdInteractiveAuthentication: false
+  UsePAM: true
+  X11Forwarding: false
+  PrintMotd: false
+  AcceptEnv: LANG LC_*
+  Subsystem: sftp /usr/lib/openssh/sftp-server
+
+# Two-factor authentication: SSH key + TOTP code from libpam-google-authenticator.
+# Every user except the exempt ones needs ~/.google_authenticator to log in.
+sshd_2fa_enabled: false
+sshd_2fa_authentication_methods: publickey,keyboard-interactive
+# Let users without ~/.google_authenticator log in with the key only.
+sshd_2fa_nullok: false
+# The deploy user is exempt by default because Ansible can't enter TOTP codes.
+sshd_2fa_exempt_deploy_user: true
+sshd_2fa_exempt_users: []
+sshd_2fa_exempt_groups: []
+sshd_2fa_exempt_authentication_methods: publickey
+
+# Key-only config that sshd-guard switches to when the main config breaks,
+# e.g. after a package upgrade. Options from sshd_fallback_inherited_options
+# are copied from sshd_config. Match blocks are not copied: add restrictions
+# like ForceCommand for sftp-only users here explicitly.
+sshd_fallback_config:
+  PubkeyAuthentication: true
+  PasswordAuthentication: false
+  KbdInteractiveAuthentication: false
+  AuthenticationMethods: publickey
+  UsePAM: true
+  Subsystem: sftp /usr/lib/openssh/sftp-server
+sshd_fallback_inherited_options:
+  - Port
+  - ListenAddress
+  - AddressFamily
+  - HostKey
+  - PermitRootLogin
+  - AllowUsers
+  - AllowGroups
+  - DenyUsers
+  - DenyGroups
+sshd_guard_interval: 5min
+
+# Temporary sshd instance used to test configs before applying them.
+# The port must be reachable from the Ansible controller.
+sshd_test_port: 2222
+sshd_test_timeout: 30
+
+# If Ansible can't open a new SSH connection after the config is applied,
+# the previous sshd_config is restored after this many seconds.
+sshd_rollback_timeout: 120

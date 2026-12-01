@@ -1,0 +1,7 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Switch sshd to the fallback config if the main one is broken
+
+[Service]
+Type=oneshot
+ExecStart={{ _sshd_guard_path }}

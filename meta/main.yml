@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: sshd
+  namespace: local
+  author: dmitryrazin
+  description: >-
+    OpenSSH server on Ubuntu with optional TOTP 2FA, pre-apply testing on a
+    temporary sshd instance, automatic rollback and fallback config.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+
+dependencies: []

@@ -1,0 +1,29 @@
+---
+- name: Install sshd-guard
+  ansible.builtin.template:
+    src: sshd-guard.sh.j2
+    dest: "{{ _sshd_guard_path }}"
+    mode: "0755"
+
+- name: Run sshd-guard after every package installation and upgrade
+  ansible.builtin.template:
+    src: apt-sshd-guard.conf.j2
+    dest: /etc/apt/apt.conf.d/99sshd-guard
+    mode: "0644"
+
+- name: Install sshd-guard systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    mode: "0644"
+  loop:
+    - sshd-guard.service
+    - sshd-guard.timer
+  register: _sshd_guard_units
+
+- name: Run sshd-guard periodically
+  ansible.builtin.systemd_service:
+    name: sshd-guard.timer
+    enabled: true
+    state: "{{ 'restarted' if _sshd_guard_units is changed else 'started' }}"
+    daemon_reload: "{{ _sshd_guard_units is changed }}"

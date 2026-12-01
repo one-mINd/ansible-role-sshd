@@ -1,0 +1,101 @@
+---
+# Everything created here is removed at the end, so nothing counts as a change.
+- name: Test config | {{ _sshd_candidate.name }}
+  block:
+    - name: Create directory for the test instance
+      ansible.builtin.file:
+        path: "{{ _sshd_test_dir }}"
+        state: directory
+        mode: "0700"
+      changed_when: false
+
+    - name: Render config for the test instance | {{ _sshd_candidate.name }}
+      ansible.builtin.template:
+        src: sshd_config.j2
+        dest: "{{ _sshd_test_dir }}/sshd_config"
+        mode: "0600"
+      vars:
+        _sshd_settings: "{{ _sshd_candidate.settings }}"
+        _sshd_render_for_test: true
+      changed_when: false
+
+    - name: Validate config | {{ _sshd_candidate.name }}
+      ansible.builtin.command: "{{ _sshd_binary }} -t -f {{ _sshd_test_dir }}/sshd_config"
+      changed_when: false
+
+    - name: Check that the config requires 2FA from regular users
+      ansible.builtin.command: >-
+        {{ _sshd_binary }} -T -f {{ _sshd_test_dir }}/sshd_config
+        -C user=sshd-2fa-probe,host=probe.invalid,addr=192.0.2.1
+      register: _sshd_effective_config
+      changed_when: false
+      failed_when: >-
+        _sshd_effective_config.rc != 0 or
+        ('authenticationmethods ' ~ sshd_2fa_authentication_methods) not in _sshd_effective_config.stdout_lines
+      when: _sshd_candidate.requires_2fa
+
+    - name: Create test sshd unit
+      ansible.builtin.template:
+        src: sshd-config-test.service.j2
+        dest: /run/systemd/system/{{ _sshd_test_unit }}
+        mode: "0644"
+      changed_when: false
+
+    - name: Start test sshd
+      ansible.builtin.systemd_service:
+        name: "{{ _sshd_test_unit }}"
+        state: restarted
+        daemon_reload: true
+      changed_when: false
+
+    - name: Wait for test sshd to answer on port {{ sshd_test_port }}
+      ansible.builtin.wait_for:
+        port: "{{ sshd_test_port }}"
+        search_regex: OpenSSH
+        timeout: "{{ sshd_test_timeout }}"
+
+    - name: Log in to test sshd as {{ _sshd_deploy_user }}
+      ansible.builtin.ping:
+      vars:
+        ansible_become: false
+        ansible_port: "{{ sshd_test_port }}"
+        ansible_ssh_port: "{{ sshd_test_port }}"
+        # The test instance uses the main host keys, known_hosts has them
+        # under the main port.
+        ansible_ssh_extra_args: "{{ _sshd_ssh_extra_args }} -o HostKeyAlias={{ _sshd_host_key_alias }}"
+      register: _sshd_test_login
+      # A failed login marks the host unreachable, and unreachable hosts
+      # skip the cleanup below.
+      ignore_unreachable: true
+
+    - name: Stop if the deploy user can't log in to test sshd
+      ansible.builtin.fail:
+        msg: "{{ _sshd_test_login.msg }}"
+      when: _sshd_test_login.unreachable | default(false)
+
+  always:
+    - name: Stop test sshd
+      ansible.builtin.systemd_service:
+        name: "{{ _sshd_test_unit }}"
+        state: stopped
+      changed_when: false
+      failed_when: false
+
+    # pam_systemd moves SSH sessions out of the unit, so they outlive it and
+    # Ansible would reuse them for the next test instead of a new connection.
+    - name: Close SSH sessions to test sshd
+      ansible.builtin.command: ss --kill state established '( sport = :{{ sshd_test_port }} )'
+      changed_when: false
+
+    - name: Remove test sshd unit and config
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /run/systemd/system/{{ _sshd_test_unit }}
+        - "{{ _sshd_test_dir }}"
+      changed_when: false
+
+    - name: Reload systemd after removing test unit
+      ansible.builtin.systemd_service:
+        daemon_reload: true

@@ -1,0 +1,11 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Temporary sshd instance for testing a new config
+After=network.target
+
+[Service]
+ExecStart={{ _sshd_binary }} -D -e -f {{ _sshd_test_dir }}/sshd_config
+RuntimeDirectory=sshd
+RuntimeDirectoryMode=0755
+# /run/sshd is shared with the main sshd and must survive this unit's stop.
+RuntimeDirectoryPreserve=yes

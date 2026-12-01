@@ -1,0 +1,7 @@
+---
+- name: Install OpenSSH server
+  ansible.builtin.apt:
+    name: "{{ ['openssh-server'] + (['libpam-google-authenticator'] if sshd_2fa_enabled else []) }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600

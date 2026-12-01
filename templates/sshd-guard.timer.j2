@@ -1,0 +1,10 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Periodic sshd config health check
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ sshd_guard_interval }}
+
+[Install]
+WantedBy=timers.target

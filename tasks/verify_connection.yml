@@ -1,0 +1,7 @@
+---
+- name: Close the current SSH connection so the next check opens a new one
+  ansible.builtin.meta: reset_connection
+
+- name: Wait until sshd accepts a new SSH connection
+  ansible.builtin.wait_for_connection:
+    timeout: "{{ sshd_test_timeout }}"

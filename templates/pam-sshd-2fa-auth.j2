@@ -1,0 +1,5 @@
+{{ ansible_managed | comment }}
+# Included at the top of /etc/pam.d/sshd: asks for a TOTP code instead of
+# the password and ends the auth stack, so common-auth is never reached.
+auth [success=ok{{ ' ignore=ignore' if sshd_2fa_nullok }} default=die] pam_google_authenticator.so{{ ' nullok' if sshd_2fa_nullok }}
+auth [success=done default=die] pam_permit.so

@@ -1,0 +1,106 @@
+---
+- name: Disarm rollback left by an interrupted run
+  ansible.builtin.systemd_service:
+    name: "{{ _sshd_rollback_unit }}.timer"
+    state: stopped
+  failed_when: false
+
+# The copy lives only until the rollback is disarmed, so it isn't a change.
+- name: Save current sshd config for automatic rollback
+  ansible.builtin.copy:
+    src: "{{ _sshd_config_path }}"
+    dest: "{{ _sshd_rollback_config_path }}"
+    remote_src: true
+    mode: preserve
+  changed_when: false
+
+- name: Arm automatic rollback in case the new config locks Ansible out
+  ansible.builtin.command: >-
+    systemd-run --collect
+    --unit={{ _sshd_rollback_unit }}
+    --on-active={{ sshd_rollback_timeout }}
+    --timer-property=AccuracySec=1s
+    /bin/sh -c 'cp -p {{ _sshd_rollback_config_path }} {{ _sshd_config_path }} && systemctl restart {{ _sshd_service }}'
+  changed_when: false
+
+- name: Install sshd config
+  ansible.builtin.template:
+    src: sshd_config.j2
+    dest: "{{ _sshd_config_path }}"
+    mode: "0644"
+    validate: "{{ _sshd_binary }} -t -f %s"
+  vars:
+    _sshd_settings: "{{ _sshd_main_settings }}"
+  register: _sshd_config_result
+
+# Since Ubuntu 22.10 sshd is socket-activated and listens on ports generated
+# from sshd_config at boot. A plain service applies Port changes on reload.
+- name: Remove socket activation drop-ins
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/ssh.service.d/00-socket.conf
+    - /etc/systemd/system/ssh.socket.d/addresses.conf
+  register: _sshd_socket_dropins
+
+- name: Disable sshd socket activation
+  ansible.builtin.systemd_service:
+    name: "{{ _sshd_socket }}"
+    enabled: false
+    state: stopped
+    daemon_reload: "{{ _sshd_socket_dropins is changed }}"
+  register: _sshd_socket_result
+
+- name: Mask sshd socket so package upgrades can't enable it again
+  ansible.builtin.systemd_service:
+    name: "{{ _sshd_socket }}"
+    masked: true
+
+- name: Enable and start sshd service
+  ansible.builtin.systemd_service:
+    name: "{{ _sshd_service }}"
+    enabled: true
+    state: started
+  register: _sshd_service_result
+
+- name: Apply new config to the running sshd
+  ansible.builtin.systemd_service:
+    name: "{{ _sshd_service }}"
+    state: "{{ 'restarted' if _sshd_socket_result is changed else 'reloaded' }}"
+  when: _sshd_config_result is changed or _sshd_socket_result is changed
+
+- name: Check that sshd accepts new connections
+  ansible.builtin.include_tasks: verify_connection.yml
+  when: >-
+    _sshd_config_result is changed or
+    _sshd_socket_result is changed or
+    _sshd_service_result is changed
+
+- name: Disarm automatic rollback
+  ansible.builtin.systemd_service:
+    name: "{{ _sshd_rollback_unit }}.timer"
+    state: stopped
+  changed_when: false
+
+- name: Remove sshd config saved for rollback
+  ansible.builtin.file:
+    path: "{{ _sshd_rollback_config_path }}"
+    state: absent
+  changed_when: false
+
+# Installed only now, so that a rollback leaves the fallback config matching
+# the restored main one.
+- name: Install fallback sshd config
+  ansible.builtin.template:
+    src: sshd_config.j2
+    dest: "{{ _sshd_fallback_config_path }}"
+    mode: "0644"
+    validate: "{{ _sshd_binary }} -t -f %s"
+  vars:
+    _sshd_settings: "{{ _sshd_fallback_settings }}"
+
+- name: Clear the state of a previous switch to the fallback config
+  ansible.builtin.file:
+    path: "{{ _sshd_guard_state_dir }}"
+    state: absent

@@ -1,0 +1,11 @@
+---
+- name: Stop using 2FA auth stack in sshd PAM config
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/sshd
+    line: "{{ _sshd_pam_2fa_include }}"
+    state: absent
+
+- name: Remove PAM auth stack for sshd 2FA
+  ansible.builtin.file:
+    path: /etc/pam.d/{{ _sshd_pam_2fa_file }}
+    state: absent

@@ -1,0 +1,25 @@
+{{ ansible_managed | comment }}
+{% macro option_lines(options, indent='', skip=[]) %}
+{% for key, value in options.items() if key | lower not in skip %}
+{% for item in ([value] if value is string or value is not iterable else value) %}
+{{ indent }}{{ key }} {{ ('yes' if item else 'no') if item is boolean else item }}
+{% endfor %}
+{% endfor %}
+{% endmacro %}
+{% set global_options = _sshd_settings | dict2items | rejectattr('key', 'match', '(?i)match ') | items2dict %}
+{% set match_blocks = _sshd_settings | dict2items | selectattr('key', 'match', '(?i)match ') | items2dict %}
+{% if _sshd_render_for_test | default(false) %}
+
+# Temporary test instance
+Port {{ sshd_test_port }}
+PidFile {{ _sshd_test_dir }}/sshd.pid
+{{ option_lines(global_options, skip=['port', 'listenaddress', 'pidfile']) -}}
+{% else %}
+
+{{ option_lines(global_options) -}}
+{% endif %}
+{% for criteria, options in match_blocks.items() %}
+
+{{ criteria }}
+{{ option_lines(options, indent='    ') -}}
+{% endfor %}
